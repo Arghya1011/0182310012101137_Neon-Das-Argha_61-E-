@@ -1,0 +1,80 @@
+
+#include <Wire.h>
+#include <LiquidCrystal_I2C.h>
+
+// ---------- LCD ----------
+LiquidCrystal_I2C lcd(0x27, 16, 2);
+
+// ---------- pH Sensor ----------
+const int phPin = 34;
+
+// ---------- Calibration ----------
+const float V7 = 1.65;      // neutral water voltage (measured)
+const float slope = 8.0;    // tuned for lemon water stability
+
+// ---------- Filtering ----------
+float phFiltered = 7.0;     // start near neutral
+
+// ---------- Averaged ADC ----------
+int readPH_Averaged() {
+  long sum = 0;
+  for (int i = 0; i < 40; i++) {   // heavy averaging
+    sum += analogRead(phPin);
+    delay(5);
+  }
+  return sum / 40;
+}
+
+void setup() {
+  Serial.begin(115200);
+  delay(2000);
+
+  Wire.begin(21, 22);
+
+  lcd.init();
+  lcd.backlight();
+  lcd.clear();
+  lcd.setCursor(0, 0);
+  lcd.print("pH Sensor Ready");
+  delay(2000);
+  lcd.clear();
+
+  analogSetPinAttenuation(phPin, ADC_11db);
+}
+
+void loop() {
+
+  int adc = readPH_Averaged();
+  float voltage = adc * (3.3 / 4095.0);
+
+  // --- Raw pH calculation ---
+  float phRaw = 7.0 + slope * (voltage - V7);
+
+  // --- Clamp pH to realistic range ---
+  if (phRaw < 0)  phRaw = 0;
+  if (phRaw > 14) phRaw = 14;
+
+  // --- Moving average filter (smooth output) ---
+  phFiltered = (phFiltered * 0.8) + (phRaw * 0.2);
+
+  // ---------- Serial ----------
+  Serial.print("ADC: ");
+  Serial.print(adc);
+  Serial.print(" | Voltage: ");
+  Serial.print(voltage, 2);
+  Serial.print(" V | pH: ");
+  Serial.println(phFiltered, 2);
+
+  // ---------- LCD ----------
+  lcd.setCursor(0, 0);
+  lcd.print("Volt: ");
+  lcd.print(voltage, 2);
+  lcd.print(" V   ");
+
+  lcd.setCursor(0, 1);
+  lcd.print("pH: ");
+  lcd.print(phFiltered, 2);
+  lcd.print("     ");
+
+  delay(1000);
+}
